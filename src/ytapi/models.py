@@ -28,6 +28,20 @@ DurationFilter = Literal["short", "medium", "long"]
 SearchSort = Literal["relevance", "rating", "upload_date", "view_count"]
 BatchTaskType = Literal["transcript", "basic_info"]
 BatchStatus = Literal["pending", "processing", "completed", "failed"]
+TranscriptionFormat = Literal[
+    "segments",
+    "word_timestamps",
+    "words",
+    "sentences",
+    "markdown",
+    "text",
+    "srt",
+    "vtt",
+    "json3",
+]
+TranscriptionMode = Literal["auto", "native", "generate"]
+TranscriptionPlatform = Literal["youtube", "tiktok", "instagram", "twitter", "facebook"]
+TranscriptionStatus = Literal["queued", "running", "succeeded", "failed"]
 
 JSON_FORMATS = frozenset({"segments", "word_timestamps", "sentences", "json3"})
 TEXT_FORMATS = frozenset({"markdown", "text", "srt", "vtt"})
@@ -316,10 +330,69 @@ class BalanceDailyQuota(TypedDict, total=False):
     resets_in_seconds: int
 
 
+class BalanceAITranscription(TypedDict, total=False):
+    minutes_total: int
+    minutes_used: int
+    minutes_remaining: int
+
+
 class BalanceResponse(TypedDict, total=False):
     tier: str
     credit_balance: int | None
     daily_quota: BalanceDailyQuota | None
+    ai_transcription: BalanceAITranscription
+
+
+class TranscriptionSubmit(TypedDict, total=False):
+    id: str
+    status: str
+    duration_seconds: int
+    estimated_credits: int
+    poll_url: str
+    platform: str
+    mode: str
+    video_id: str
+    title: str
+    has_thumbnail: bool
+
+
+class TranscriptionError(TypedDict, total=False):
+    code: str
+    message: str
+    retryable: bool
+
+
+class TranscriptionResult(TypedDict, total=False):
+    source: str
+    track_kind: str
+    language: str
+    billed_minutes: int
+    no_speech: bool
+    content: str
+    segments: list[Segment]
+    events: list[dict[str, Any]]
+
+
+class TranscriptionJob(TypedDict, total=False):
+    id: str
+    status: str
+    video_id: str
+    credits_charged: int
+    platform: str
+    mode: str
+    title: str
+    has_thumbnail: bool
+    duration_seconds: int
+    error: TranscriptionError | None
+    result: TranscriptionResult | None
+
+
+class TranscriptionAllowance(TypedDict, total=False):
+    unlimited: bool
+    allowance_minutes_remaining: int | None
+    allowance_minutes_total: int | None
+    balance_credits: int
+    credits_per_minute: int
 
 
 class BatchTask(TypedDict, total=False):

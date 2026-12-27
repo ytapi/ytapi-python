@@ -1,6 +1,6 @@
 # YTAPI Python client
 
-Python client for [YTAPI](https://ytapi.dev/?utm_source=github&utm_medium=readme): YouTube transcripts, video details, comments, search, channels and playlists over one HTTP API. It works from servers and cloud functions, where fetching YouTube directly tends to get blocked.
+Python client for [YTAPI](https://ytapi.dev/?utm_source=github&utm_medium=readme): transcripts and AI transcription for YouTube, TikTok, Instagram, X and Facebook, plus YouTube video details, comments, search, channels and playlists over one HTTP API. It works from servers and cloud functions, where fetching video platforms directly tends to get blocked.
 
 - No dependencies beyond the standard library. Python 3.10+.
 - Typed responses (`TypedDict`), typed errors, automatic retries and pagination.
@@ -74,9 +74,21 @@ for hit in page["items"]:
 # Search suggestions are free.
 print(api.get_suggestions("nextjs")["suggestions"])
 
-# Check account balance and daily limits (0 credits).
+# Check account balance, AI minutes and daily limits (0 credits).
 balance = api.get_balance()
-print(balance["tier"], balance["credit_balance"], balance.get("daily_quota"))
+print(balance["tier"], balance["credit_balance"], balance.get("ai_transcription"))
+
+# Multi-platform & AI transcription (TikTok, Instagram, X, Facebook, or captionless YouTube).
+# Native captions cost 1 credit; AI audio costs 2 credits per started minute on paid packs.
+job = api.transcribe(
+    "https://www.tiktok.com/@creator/video/1234567890",
+    mode="auto",
+    format="text",
+)
+print(job["status"], job.get("result", {}).get("source"), job.get("result", {}).get("content"))
+
+allowance = api.get_transcription_allowance()
+print(allowance["allowance_minutes_remaining"], allowance["credits_per_minute"])
 
 # Batch: up to 100 transcript or basic_info tasks per job.
 job = api.create_batch(

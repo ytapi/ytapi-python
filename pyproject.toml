@@ -1,13 +1,13 @@
 [project]
 name = "ytapi-sdk"
-version = "0.4.0"
-description = "Python client for YTAPI: YouTube transcripts, video details, comments, search, channels and playlists."
+version = "0.5.0"
+description = "Python client for YTAPI: transcripts and AI transcription for YouTube, TikTok, Instagram, X and Facebook, plus YouTube comments, search, channels and playlists."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 authors = [{ name = "YTAPI" }]
 dependencies = []
-keywords = ["youtube", "transcript", "captions", "subtitles", "youtube-transcript", "ytapi"]
+keywords = ["youtube", "tiktok", "instagram", "twitter", "facebook", "transcript", "transcription", "captions", "subtitles", "youtube-transcript", "ytapi"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Operating System :: OS Independent",

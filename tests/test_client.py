@@ -624,6 +624,128 @@ class ClientTests(unittest.TestCase):
             job = self.client().create_batch([{"type": "transcript", "video_id": "abc"}])
         self.assertEqual(job["id"], "job1")
 
+    def test_create_transcription_sends_url_or_video_id_and_headers(self) -> None:
+        seen: list[tuple[str, dict[str, Any], dict[str, str]]] = []
+
+        def urlopen(request, timeout=None):
+            hdrs = {k.lower(): v for k, v in request.header_items()}
+            seen.append((request.full_url, json.loads(request.data.decode()), hdrs))
+            return json_body(
+                {
+                    "id": "tr_1",
+                    "status": "queued",
+                    "duration_seconds": 0,
+                    "estimated_credits": 2,
+                    "poll_url": "/v1/transcriptions/tr_1",
+                    "platform": "tiktok",
+                    "mode": "auto",
+                    "video_id": "tt:123",
+                },
+                202,
+            )
+
+        with mock.patch.object(urllib.request, "urlopen", urlopen):
+            client = self.client()
+            client.create_transcription(
+                "https://www.tiktok.com/@a/video/123",
+                mode="auto",
+                format="text",
+                wait=True,
+                idempotency_key="k-1",
+            )
+            client.create_transcription("dQw4w9WgXcQ", mode="generate", language="en")
+
+        self.assertEqual(seen[0][0], "https://api.ytapi.dev/v1/transcriptions")
+        self.assertEqual(
+            seen[0][1],
+            {"url": "https://www.tiktok.com/@a/video/123", "mode": "auto", "format": "text"},
+        )
+        self.assertEqual(seen[0][2].get("prefer"), "wait")
+        self.assertEqual(seen[0][2].get("idempotency-key"), "k-1")
+
+        self.assertEqual(seen[1][1], {"video_id": "dQw4w9WgXcQ", "mode": "generate", "language": "en"})
+        self.assertIsNone(seen[1][2].get("prefer"))
+        self.assertTrue(bool(seen[1][2].get("idempotency-key")))
+
+    def test_transcribe_returns_immediately_or_polls(self) -> None:
+        def urlopen_fast(request, timeout=None):
+            return json_body(
+                {
+                    "id": "tr_fast",
+                    "status": "succeeded",
+                    "video_id": "tt:1",
+                    "credits_charged": 1,
+                    "platform": "tiktok",
+                    "mode": "native",
+                    "result": {"source": "native", "content": "hello"},
+                }
+            )
+
+        with mock.patch.object(urllib.request, "urlopen", urlopen_fast):
+            done = self.client().transcribe(
+                "https://www.tiktok.com/@a/video/1", mode="native", format="text"
+            )
+        self.assertEqual(done["status"], "succeeded")
+        self.assertEqual(done["result"]["content"], "hello")
+
+        responses = [
+            json_body(
+                {"id": "tr_slow", "status": "queued", "platform": "instagram", "mode": "auto", "video_id": "ig:1"},
+                202,
+            ),
+            json_body(
+                {"id": "tr_slow", "status": "running", "platform": "instagram", "mode": "auto", "video_id": "ig:1", "credits_charged": 0}
+            ),
+            json_body(
+                {
+                    "id": "tr_slow",
+                    "status": "succeeded",
+                    "platform": "instagram",
+                    "mode": "auto",
+                    "video_id": "ig:1",
+                    "credits_charged": 2,
+                    "result": {"source": "ai", "content": "done"},
+                }
+            ),
+        ]
+        seen_urls: list[str] = []
+
+        def urlopen_slow(request, timeout=None):
+            seen_urls.append(request.full_url)
+            return responses.pop(0)
+
+        def clock() -> float:
+            self.now += 1
+            return self.now
+
+        client = YTAPI("test-key", sleep=self.slept.append, monotonic=clock)
+        with mock.patch.object(urllib.request, "urlopen", urlopen_slow):
+            done_slow = client.transcribe(
+                "https://www.instagram.com/reel/abc/", format="text", interval=1.5, timeout=10
+            )
+        self.assertEqual(done_slow["status"], "succeeded")
+        self.assertEqual(done_slow["credits_charged"], 2)
+        self.assertEqual(self.slept, [1.5])
+        self.assertEqual(seen_urls[1], "https://api.ytapi.dev/v1/transcriptions/tr_slow?format=text")
+
+    def test_get_transcription_allowance(self) -> None:
+        def urlopen(request, timeout=None):
+            self.assertEqual(request.full_url, "https://api.ytapi.dev/v1/transcriptions/allowance")
+            return json_body(
+                {
+                    "unlimited": False,
+                    "allowance_minutes_remaining": 180,
+                    "allowance_minutes_total": 200,
+                    "balance_credits": 1500,
+                    "credits_per_minute": 2,
+                }
+            )
+
+        with mock.patch.object(urllib.request, "urlopen", urlopen):
+            allowance = self.client().get_transcription_allowance()
+        self.assertEqual(allowance["allowance_minutes_remaining"], 180)
+        self.assertEqual(allowance["credits_per_minute"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

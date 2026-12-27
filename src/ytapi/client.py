@@ -50,12 +50,17 @@ from .models import (
     TrackPolicy,
     Transcript,
     TranscriptFormat,
+    TranscriptionAllowance,
+    TranscriptionFormat,
+    TranscriptionJob,
+    TranscriptionMode,
+    TranscriptionSubmit,
     UploadDate,
     VideoBasicInfo,
     VideoInfo,
 )
 
-_USER_AGENT = "ytapi-python/0.4.0 (+https://docs.ytapi.dev)"
+_USER_AGENT = "ytapi-python/0.5.0 (+https://docs.ytapi.dev)"
 _ENV_KEYS = ("YTAPI_API_KEY", "YTAPI_KEY")
 # A free account's daily limit answers 429 with Retry-After until 00:00 UTC.
 # Waiting that long inside a call would hang the caller, so it is raised.
@@ -317,8 +322,115 @@ class YTAPI:
         return self._request("GET", "/v1/search/suggestions", query={"q": query})
 
     def get_balance(self) -> BalanceResponse:
-        """Account credit balance, tier, and free-tier daily quota. Costs 0 credits."""
+        """Account credit balance, tier, AI minutes, and free-tier daily quota. Costs 0 credits."""
         return self._request("GET", "/v1/balance")
+
+    def create_transcription(
+        self,
+        video: str,
+        *,
+        mode: TranscriptionMode | None = None,
+        language: str | None = None,
+        format: TranscriptionFormat | None = None,
+        wait: bool = False,
+        idempotency_key: str | None = None,
+    ) -> TranscriptionJob | TranscriptionSubmit:
+        """Submit a multi-platform or AI transcription job (``POST /v1/transcriptions``).
+
+        ``video`` may be a public video URL (YouTube, TikTok, Instagram, X, Facebook)
+        or a canonical video ID (``dQw4w9WgXcQ``, ``tt:...``, ``ig:...``, ``x:...``,
+        ``fb:...``). Set ``wait=True`` to send ``Prefer: wait`` so fast jobs return
+        ``200`` immediately. Always sends an ``Idempotency-Key`` so retries never
+        start a duplicate job.
+        """
+        lower = video.lower()
+        body: dict[str, Any] = (
+            {"url": video}
+            if lower.startswith(("http://", "https://"))
+            else {"video_id": video}
+        )
+        if mode is not None:
+            body["mode"] = mode
+        if language is not None:
+            body["language"] = language
+        if format is not None:
+            body["format"] = format
+        key = idempotency_key if idempotency_key is not None else str(uuid.uuid4())
+        extra_headers: dict[str, str] = {"Idempotency-Key": key}
+        if wait:
+            extra_headers["Prefer"] = "wait"
+        return self._request(
+            "POST",
+            "/v1/transcriptions",
+            json_body=body,
+            extra_headers=extra_headers,
+        )
+
+    def get_transcription(
+        self, job_id: str, *, format: TranscriptionFormat | None = None
+    ) -> TranscriptionJob:
+        """Status or result of a transcription job. Free."""
+        return self._request(
+            "GET",
+            f"/v1/transcriptions/{_seg(job_id)}",
+            query={"format": format},
+        )
+
+    def poll_transcription(
+        self,
+        job_id: str,
+        *,
+        format: TranscriptionFormat | None = None,
+        interval: float = 2,
+        timeout: float = 300,
+    ) -> TranscriptionJob:
+        """Poll a transcription job until ``succeeded`` or ``failed``, or ``timeout`` seconds pass."""
+        deadline = self._monotonic() + timeout
+        while True:
+            job = self.get_transcription(job_id, format=format)
+            if job.get("status") in ("succeeded", "failed"):
+                return job
+            if self._monotonic() >= deadline:
+                raise TimeoutError(
+                    f"Transcription {job_id} still {job.get('status')!r} after {timeout} seconds."
+                )
+            self._sleep(interval)
+
+    def transcribe(
+        self,
+        video: str,
+        *,
+        mode: TranscriptionMode | None = None,
+        language: str | None = None,
+        format: TranscriptionFormat | None = None,
+        interval: float = 2,
+        timeout: float = 300,
+        idempotency_key: str | None = None,
+    ) -> TranscriptionJob:
+        """Transcribe a public YouTube, TikTok, Instagram, X or Facebook video and wait
+        for completion. Sends ``Prefer: wait`` first and falls back to polling if the
+        job is still queued or running.
+        """
+        submitted = self.create_transcription(
+            video,
+            mode=mode,
+            language=language,
+            format=format,
+            wait=True,
+            idempotency_key=idempotency_key,
+        )
+        if submitted.get("status") in ("succeeded", "failed"):
+            return submitted  # type: ignore[return-value]
+        return self.poll_transcription(
+            submitted["id"],
+            format=format,
+            interval=interval,
+            timeout=timeout,
+        )
+
+    def get_transcription_allowance(self) -> TranscriptionAllowance:
+        """Remaining AI transcription minutes and credit balance. Costs 0 credits."""
+        return self._request("GET", "/v1/transcriptions/allowance")
 
     def create_batch(
         self,
